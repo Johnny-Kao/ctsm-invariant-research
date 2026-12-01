@@ -84,7 +84,7 @@ module fixture
   use, intrinsic :: ieee_arithmetic
   implicit none
   integer, parameter :: p=1,iv=1,c=1,sun=1,sha=2,stomatalcond_mtd_medlyn2011=1,stomatalcond_mtd_bb1987=2
-  integer :: stomatalcond_mtd=1,invalid_brackets=0
+  integer :: stomatalcond_mtd=1,invalid_brackets=0,ivt(1)=[1]
   logical :: c3flag(1)=.true.
   real(r8) :: forc_pbot(1)=101325._r8, cair=40._r8,oair=21000._r8,cp(1)=4.2_r8,kc(1)=40._r8,ko(1)=28000._r8
   real(r8) :: medlynslope(1)=4._r8,medlynintercept(1)=10000._r8,bbb(1)=10000._r8,mbb(1)=9._r8
@@ -159,7 +159,7 @@ RESIDUAL
   subroutine run_inner(patched,agout,gsout,resout)
     logical,intent(in)::patched
     real(r8),intent(out)::agout(2),gsout(2),resout(2)
-    real(r8)::x0sun,x1sun,x0sha,x1sha,f0sun,f1sun,f0sha,f1sha,dxsun,dxsha,minf,minxsun,minxsha,xsun,xsha,tolsun,tolsha
+    real(r8)::x0sun,x1sun,x0sha,x1sha,f0sun,f1sun,f0sha,f1sha,dxsun,dxsha,minf,minxsun,minxsha,xsun,xsha,tolsun,tolsha,finalci(2)
     integer::iter2
     integer,parameter::itmax=3
     real(r8),parameter::eps1=1.e-4_r8
@@ -175,7 +175,8 @@ BASELINE
     endif
     agout=ag(1,:,1);gsout=[gs_mol_sun,gs_mol_sha]
     ! Re-evaluate the final actual physical state independently of stale residual storage.
-    call eval(lastci(1),lastci(2),resout(1),resout(2))
+    finalci=lastci
+    call eval(finalci(1),finalci(2),resout(1),resout(2))
   end subroutine
 end module
 program t1
@@ -207,6 +208,7 @@ program t1
             call bracket_solve(cp(1)+2._r8,cair,cp(1)+2._r8,cair,xsun,xsha)
             ref_ag=ag(1,:,1);ref_gs=[gs_mol_sun,gs_mol_sha]
             if(any(ref_ag<=0._r8).or.any(ref_gs<=0._r8)) cycle
+            if(an_sun(1,1)<=0._r8.or.an_sha(1,1)<=0._r8) cycle
             if(maxval(abs(lastf))>1.e-6_r8) cycle
             invalid_brackets=0
             call run_inner(.false.,base_ag,base_gs,base_r)
