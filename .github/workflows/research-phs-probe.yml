@@ -1,0 +1,19 @@
+name: PHS secant invariant probe
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  t0:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Record compiler and source
+        run: |
+          git rev-parse HEAD
+          gfortran --version
+      - name: Source-extracted Fortran RED/GREEN
+        run: python3 research_phs_probe.py
