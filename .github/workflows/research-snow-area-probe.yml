@@ -1,0 +1,16 @@
+name: Snow area invariant probe
+on:
+  push:
+    branches: [research/snow-area-invariants]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: gfortran --version && python3 research_snow_area_probe.py
