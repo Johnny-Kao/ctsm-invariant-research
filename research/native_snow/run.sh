@@ -2,6 +2,11 @@
 set -euo pipefail
 root="$GITHUB_WORKSPACE"
 export CIME_MACHINE=ubuntu-latest
+# CESM initialization uses large temporary arrays; do not inherit the runner stack limit.
+ulimit -s unlimited
+ulimit -s
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 GFORTRAN_ERROR_BACKTRACE=1
+command -v gdb
 export NETCDF_PATH="$CONDA_PREFIX" NETCDF_C_PATH="$CONDA_PREFIX" NETCDF_FORTRAN_PATH="$CONDA_PREFIX" MPI_PATH="$CONDA_PREFIX" PNETCDF_PATH="$CONDA_PREFIX" CMAKE_PREFIX_PATH="$CONDA_PREFIX"
 export ESMFMKFILE="$(find "$CONDA_PREFIX" -name esmf.mk -print -quit)"
 test -f "$ESMFMKFILE"
@@ -68,6 +73,9 @@ done
 # This puts LAPACK/BLAS after the model libraries on the executable link line.
 cat >> ccs_config/machines/ubuntu-latest/ubuntu-latest.cmake <<'CMAKE'
 string(APPEND SLIBS " -L$ENV{CONDA_PREFIX}/lib -Wl,-rpath,$ENV{CONDA_PREFIX}/lib -llapack -lblas")
+string(APPEND FFLAGS " -g -fbacktrace")
+string(APPEND CFLAGS " -g")
+string(APPEND CXXFLAGS " -g")
 CMAKE
 # Use the official Ubuntu machine's OpenMPI configuration for both variants.
 sed -i 's/MPILIB=mpi-serial/MPILIB=openmpi/g' cime_config/usermods_dirs/clm/NEON/defaults/shell_commands
@@ -98,10 +106,28 @@ with netCDF4.Dataset(sys.argv[1]) as p:
         print(name, p[name][:])
 PY
   ./case.build
-  ./case.submit --no-batch
   run_dir="$(./xmlquery RUNDIR --value)"
+  exe="$(./xmlquery EXEROOT --value)/cesm.exe"
   mkdir -p "$root/results/$variant"
-  cp "$run_dir"/*.clm2.h0.*.nc "$root/results/$variant/"
+  test -x "$exe"
+  ldd "$exe" | tee "$root/results/$variant/linked-libraries.txt"
+  if grep -q 'not found' "$root/results/$variant/linked-libraries.txt"; then exit 1; fi
+  submit_rc=0
+  ./case.submit --no-batch || submit_rc=$?
+  if [[ "$submit_rc" != 0 ]] || ! grep -q 'case.run success' CaseStatus; then
+    echo "Native $variant failed: case.submit=$submit_rc"
+    tail -60 CaseStatus
+    for logfile in "$run_dir"/*.log.*; do
+      if [[ -f "$logfile" && "$logfile" != *.gz ]]; then echo "=== $logfile"; tail -30 "$logfile"; fi
+    done
+    # Reproduce the crash using the same built executable, without a rebuild.
+    # This run is diagnostic only; never count its outputs as science evidence.
+    (cd "$run_dir" && timeout 300 mpiexec -n 1 gdb -batch -ex 'set pagination off' -ex run -ex 'thread apply all bt' --args "$exe") > "$root/results/$variant/gdb.log" 2>&1 || true
+    tail -100 "$root/results/$variant/gdb.log"
+    exit 1
+  fi
+  find "$run_dir" -maxdepth 1 -type f -name '*.clm2.h0*.nc' -exec cp '{}' "$root/results/$variant/" \;
+  compgen -G "$root/results/$variant/*.nc" >/dev/null || { echo "Missing native history files"; exit 1; }
   cp CaseStatus CaseDocs/lnd_in "$root/results/$variant/"
   cd "$RUNNER_TEMP/ctsm"
 done
