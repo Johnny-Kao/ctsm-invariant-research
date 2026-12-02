@@ -5,10 +5,55 @@ export CIME_MACHINE=ubuntu-latest
 export NETCDF_PATH="$CONDA_PREFIX" NETCDF_C_PATH="$CONDA_PREFIX" NETCDF_FORTRAN_PATH="$CONDA_PREFIX" MPI_PATH="$CONDA_PREFIX" PNETCDF_PATH="$CONDA_PREFIX" CMAKE_PREFIX_PATH="$CONDA_PREFIX"
 export ESMFMKFILE="$(find "$CONDA_PREFIX" -name esmf.mk -print -quit)"
 test -f "$ESMFMKFILE"
-gfortran --version
+# Local, ephemeral case-history commits made by CIME require an identity.
+git config --global user.name "CTSM Research Runner"
+git config --global user.email "ctsm-research@users.noreply.github.com"
+# Use the MPI compiler and NetCDF from the same environment.
+mpif90 --version
+mpif90 --showme
 nf-config --all
+test -e "$CONDA_PREFIX/lib/liblapack.so"
+test -e "$CONDA_PREFIX/lib/libblas.so"
+python -c 'import numpy, pandas, xarray, netCDF4, scipy, requests, cftime; print("Python dependencies OK")'
+# Verify every LAPACK symbol that failed in the previous final link.
+cat > "$RUNNER_TEMP/lapack_preflight.f90" <<'F90'
+program preflight
+  implicit none
+  double precision :: a(1,1), b(1,1), work(16), dl(1), d(1), du(1)
+  integer :: piv(1), info
+  a=2d0; b=4d0
+  call dgesv(1,1,a,1,piv,b,1,info)
+  if(info /= 0 .or. abs(b(1,1)-2d0)>1d-12) stop 1
+  a=2d0; b=4d0
+  call dgels('N',1,1,1,a,1,b,1,work,16,info)
+  if(info /= 0 .or. abs(b(1,1)-2d0)>1d-12) stop 2
+  d=2d0; b=4d0; dl=0d0; du=0d0
+  call dgtsv(1,1,dl,d,du,b,1,info)
+  if(info /= 0 .or. abs(b(1,1)-2d0)>1d-12) stop 3
+  a=2d0; b=4d0
+  call dgbsv(1,0,0,1,a,1,piv,b,1,info)
+  if(info /= 0 .or. abs(b(1,1)-2d0)>1d-12) stop 4
+  print *, "LAPACK preflight passed: dgesv dgels dgtsv dgbsv"
+end program
+F90
+mpif90 "$RUNNER_TEMP/lapack_preflight.f90" -L"$CONDA_PREFIX/lib" -Wl,-rpath,"$CONDA_PREFIX/lib" -llapack -lblas -o "$RUNNER_TEMP/lapack_preflight"
+"$RUNNER_TEMP/lapack_preflight"
+
 echo "$ESMFMKFILE"
 mkdir -p "$HOME/cesm/inputdata" "$root/results"
+# Keep diagnostics even when CIME fails before writing comparison results.
+collect_logs() {
+  rc=$?
+  set +e
+  for variant in baseline candidate; do
+    if [[ -d "$RUNNER_TEMP/$variant" ]]; then
+      mkdir -p "$root/results/diagnostics/$variant"
+      find "$RUNNER_TEMP/$variant" -type f \( -name '*.bldlog*' -o -name '*.log.*' -o -name CaseStatus -o -name lnd_in -o -name Macros.cmake -o -name CMakeCache.txt \) -exec cp --parents '{}' "$root/results/diagnostics/$variant/" \;
+    fi
+  done
+  exit "$rc"
+}
+trap collect_logs EXIT
 git clone --no-checkout --filter=blob:none https://github.com/ESCOMP/CTSM.git "$RUNNER_TEMP/ctsm"
 cd "$RUNNER_TEMP/ctsm"
 git checkout 72209e4a87f606ad0fc7f150760b60ffadff9126
@@ -19,6 +64,11 @@ git submodule status
 for required in cime/scripts/create_newcase ccs_config/machines/config_machines.xml share components/cmeps components/cdeps libraries/parallelio src/fates; do
   test -e "$required" || { echo "Missing required dependency: $required"; exit 1; }
 done
+# Use the CIME SLIBS mechanism, as in the upstream container machine macro.
+# This puts LAPACK/BLAS after the model libraries on the executable link line.
+cat >> ccs_config/machines/ubuntu-latest/ubuntu-latest.cmake <<'CMAKE'
+string(APPEND SLIBS " -L$ENV{CONDA_PREFIX}/lib -Wl,-rpath,$ENV{CONDA_PREFIX}/lib -llapack -lblas")
+CMAKE
 # Use the official Ubuntu machine's OpenMPI configuration for both variants.
 sed -i 's/MPILIB=mpi-serial/MPILIB=openmpi/g' cime_config/usermods_dirs/clm/NEON/defaults/shell_commands
 sourcefile=src/biogeophys/SnowHydrologyMod.F90
