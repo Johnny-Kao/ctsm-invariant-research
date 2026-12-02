@@ -1988,11 +1988,12 @@ contains
                         bi = bi)
 
                 case (OverburdenCompactionMethodVionnet2012)
+                   ! Convert column-mean masses to mass per snow-covered area.
                    ddz2 = OverburdenCompactionVionnet2012( &
-                        h2osoi_liq = h2osoi_liq(c,j), &
+                        h2osoi_liq = h2osoi_liq(c,j) / frac_sno_fluxes(c), &
                         dz = dz(c,j), &
-                        burden = burden(c), &
-                        wx = wx, &
+                        burden = burden(c) / frac_sno_fluxes(c), &
+                        wx = wx / frac_sno_fluxes(c), &
                         td = td, &
                         bi = bi)
 
