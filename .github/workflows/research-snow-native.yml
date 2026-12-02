@@ -1,0 +1,51 @@
+name: CTSM native snow compaction comparison
+on:
+  push:
+    branches: [research/snow-compaction-native]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: native-ctsm
+          create-args: >-
+            python=3.12
+            gfortran_linux-64
+            gcc_linux-64
+            gxx_linux-64
+            cmake
+            make
+            openmpi
+            esmf=*=mpi_openmpi_*
+            libnetcdf
+            netcdf-fortran
+            libpnetcdf
+            numpy
+            pandas
+            xarray
+            netcdf4
+            scipy
+            requests
+            pyyaml
+            lxml
+            jinja2
+            cftime
+            perl
+          cache-environment: true
+      - name: Native NIWO baseline and candidate
+        shell: bash -el {0}
+        run: bash research/native_snow/run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-snow-evidence
+          path: results/
+          if-no-files-found: ignore
