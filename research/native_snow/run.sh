@@ -117,6 +117,10 @@ CMAKE
 sed -i 's/MPILIB=mpi-serial/MPILIB=openmpi/g' cime_config/usermods_dirs/clm/NEON/defaults/shell_commands
 sourcefile=src/biogeophys/SnowHydrologyMod.F90
 cp "$sourcefile" "$RUNNER_TEMP/SnowHydrologyMod.original"
+# Validate the candidate patch before spending time on either model build.
+cp "$sourcefile" "$RUNNER_TEMP/SnowHydrologyMod.patchcheck"
+python "$root/research/native_snow/patch.py" "$RUNNER_TEMP/SnowHydrologyMod.patchcheck"
+diff -u "$RUNNER_TEMP/SnowHydrologyMod.original" "$RUNNER_TEMP/SnowHydrologyMod.patchcheck" || test "$?" -eq 1
 for variant in baseline candidate; do
   cp "$RUNNER_TEMP/SnowHydrologyMod.original" "$sourcefile"
   if [[ "$variant" == candidate ]]; then
@@ -128,11 +132,25 @@ for variant in baseline candidate; do
   casepath="$(find "$out" -name case.build -path '*NIWO.transient*' -printf '%h\n' | head -1)"
   test -n "$casepath"
   cd "$casepath"
-  # Retain official site initial condition and forcing, configure daily diagnostic output.
+  # NIWO lacks a staged compatible restart in this setup. Use a common cold start
+  # for the 2018 sensitivity screen; do not present it as an equilibrated simulation.
   python "$root/research/native_snow/history.py" user_nl_clm
-  ./xmlchange STOP_OPTION=nmonths,STOP_N=12,RESUBMIT=0,DOUT_S=FALSE,NTASKS=1,MPILIB=openmpi
+  ./xmlchange STOP_OPTION=nmonths,STOP_N=12,RESUBMIT=0,DOUT_S=FALSE,NTASKS=1,MPILIB=openmpi,RUN_TYPE=startup,CONTINUE_RUN=FALSE,CLM_FORCE_COLDSTART=on,GET_REFCASE=FALSE,RUN_STARTDATE=2018-01-01
+  # Remove any tower wrapper-supplied initial file, so the explicit cold-start
+  # setting is not overridden by a user namelist entry.
+  sed -i -E '/^[[:space:]]*finidat(_interp_source|_interp_dest)?[[:space:]]*=/Id' user_nl_clm
   ./case.setup --reset
   ./preview_namelists
+  python - <<'PY'
+import re
+from pathlib import Path
+s=Path("CaseDocs/lnd_in").read_text()
+for key in ("finidat", "finidat_interp_source"):
+    m=re.search(r"(?im)^\s*"+key+r"\s*=\s*['\"]([^'\"]*)['\"]",s)
+    if m and m.group(1).strip():
+        raise SystemExit(f"Cold-start preflight failed: {key}={m.group(1)}")
+print("Cold-start namelist preflight passed")
+PY
   ./check_input_data --download
   param="$(sed -n "s/^[[:space:]]*paramfile[[:space:]]*=[[:space:]]*'\([^']*\)'.*/\1/p" CaseDocs/lnd_in | head -1)"
   python - "$param" <<'PY'
