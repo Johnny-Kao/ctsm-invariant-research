@@ -13,7 +13,12 @@ git clone --no-checkout --filter=blob:none https://github.com/ESCOMP/CTSM.git "$
 cd "$RUNNER_TEMP/ctsm"
 git checkout 72209e4a87f606ad0fc7f150760b60ffadff9126
 ./bin/git-fleximod update
-git submodule status --recursive
+# Fleximod has already checked out the declared component dependencies.
+# CISM-wrapper contains unrelated nested gitlinks without submodule mappings.
+git submodule status
+for required in cime/scripts/create_newcase ccs_config/machines/config_machines.xml share components/cmeps components/cdeps libraries/parallelio src/fates; do
+  test -e "$required" || { echo "Missing required dependency: $required"; exit 1; }
+done
 # Use the official Ubuntu machine's OpenMPI configuration for both variants.
 sed -i 's/MPILIB=mpi-serial/MPILIB=openmpi/g' cime_config/usermods_dirs/clm/NEON/defaults/shell_commands
 sourcefile=src/biogeophys/SnowHydrologyMod.F90
