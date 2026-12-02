@@ -1,0 +1,37 @@
+name: Vionnet snow-covered area regression
+on:
+  push:
+    branches: [research/vionnet-snow-area-regression]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  invariant:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Compile and test exact baseline and fixed Fortran expressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          gfortran --version
+          mkdir -p results
+          git show HEAD^:src/biogeophys/SnowHydrologyMod.F90 > "$RUNNER_TEMP/baseline.F90"
+          rc=0
+          python3 research/vionnet_area_regression.py "$RUNNER_TEMP/baseline.F90" > results/red.txt 2>&1 || rc=$?
+          cat results/red.txt
+          test "$rc" -eq 42
+          grep -E 'FULL_COVER_CONTROLS= +4$' results/red.txt
+          grep -E 'AREA_INVARIANT_FAILURES= +16$' results/red.txt
+          python3 research/vionnet_area_regression.py src/biogeophys/SnowHydrologyMod.F90 | tee results/green.txt
+          grep -E 'FULL_COVER_CONTROLS= +4$' results/green.txt
+          grep -E 'AREA_INVARIANT_FAILURES= +0$' results/green.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: vionnet-area-regression
+          path: results/
