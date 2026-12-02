@@ -1,0 +1,22 @@
+name: Ponded infiltration constitutive probe
+on:
+  push:
+    branches:
+      - research/ponded-infiltration-impedance
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Record source and compiler
+        run: |
+          git rev-parse HEAD
+          gfortran --version
+      - name: Source-extracted sensitivity and controls
+        run: python3 research_ponded_infiltration_probe.py
