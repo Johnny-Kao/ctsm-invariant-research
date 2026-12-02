@@ -6,6 +6,12 @@ export CIME_MACHINE=ubuntu-latest
 ulimit -s unlimited
 ulimit -s
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 GFORTRAN_ERROR_BACKTRACE=1
+# Hosted runners have a virtual MANA NIC on which UCX ud_verbs cannot initialize.
+# A single-node, single-rank case needs no RDMA transport.
+export OMPI_MCA_pml=ob1 OMPI_MCA_btl=self,tcp
+export OMPI_MCA_btl_tcp_if_include=lo
+export OMPI_MCA_osc=pt2pt
+
 command -v gdb
 export NETCDF_PATH="$CONDA_PREFIX" NETCDF_C_PATH="$CONDA_PREFIX" NETCDF_FORTRAN_PATH="$CONDA_PREFIX" MPI_PATH="$CONDA_PREFIX" PNETCDF_PATH="$CONDA_PREFIX" CMAKE_PREFIX_PATH="$CONDA_PREFIX"
 export ESMFMKFILE="$(find "$CONDA_PREFIX" -name esmf.mk -print -quit)"
@@ -16,7 +22,33 @@ git config --global user.email "ctsm-research@users.noreply.github.com"
 # Use the MPI compiler and NetCDF from the same environment.
 mpif90 --version
 mpif90 --showme
+ompi_info --version
 nf-config --all
+cat > "$RUNNER_TEMP/mpi_preflight.f90" <<'F90'
+program preflight
+  use mpi
+  implicit none
+  integer :: ierr, comm, rank, size, target, source, outgoing, incoming, req(2), statuses(MPI_STATUS_SIZE,2)
+  call MPI_Init(ierr)
+  call MPI_Comm_dup(MPI_COMM_WORLD,comm,ierr)
+  call MPI_Comm_rank(comm,rank,ierr)
+  call MPI_Comm_size(comm,size,ierr)
+  target=mod(rank+1,size)
+  source=mod(rank+size-1,size)
+  outgoing=rank+123; incoming=-1
+  call MPI_Irecv(incoming,1,MPI_INTEGER,source,42,comm,req(1),ierr)
+  call MPI_Isend(outgoing,1,MPI_INTEGER,target,42,comm,req(2),ierr)
+  call MPI_Waitall(2,req,statuses,ierr)
+  if(incoming /= source+123) call MPI_Abort(comm,1,ierr)
+  if(rank==0) print *, "MPI transport preflight passed, ranks=",size
+  call MPI_Comm_free(comm,ierr)
+  call MPI_Finalize(ierr)
+end program
+F90
+mpif90 "$RUNNER_TEMP/mpi_preflight.f90" -o "$RUNNER_TEMP/mpi_preflight"
+mpiexec -n 1 "$RUNNER_TEMP/mpi_preflight"
+mpiexec -n 2 "$RUNNER_TEMP/mpi_preflight"
+
 test -e "$CONDA_PREFIX/lib/liblapack.so"
 test -e "$CONDA_PREFIX/lib/libblas.so"
 python -c 'import numpy, pandas, xarray, netCDF4, scipy, requests, cftime; print("Python dependencies OK")'
