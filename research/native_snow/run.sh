@@ -128,14 +128,14 @@ for variant in baseline candidate; do
   fi
   out="$RUNNER_TEMP/$variant"
   mkdir -p "$out"
-  ./tools/site_and_regional/run_tower --neon-sites NIWO --neon-version v4 --prism --run-type transient --no-batch --setup-only --output-root "$out" --xmlchange RUN_STARTDATE=2018-01-01,STOP_OPTION=nmonths,STOP_N=12,RESUBMIT=0,NTASKS=1,MPILIB=openmpi
+  ./tools/site_and_regional/run_tower --neon-sites NIWO --neon-version v4 --prism --run-type transient --no-batch --setup-only --output-root "$out" --xmlchange RUN_STARTDATE=2018-01-01,STOP_OPTION=ndays,STOP_N=363,RESUBMIT=0,NTASKS=1,MPILIB=openmpi
   casepath="$(find "$out" -name case.build -path '*NIWO.transient*' -printf '%h\n' | head -1)"
   test -n "$casepath"
   cd "$casepath"
   # NIWO lacks a staged compatible restart in this setup. Use a common cold start
   # for the 2018 sensitivity screen; do not present it as an equilibrated simulation.
   python "$root/research/native_snow/history.py" user_nl_clm
-  ./xmlchange STOP_OPTION=nmonths,STOP_N=12,RESUBMIT=0,DOUT_S=FALSE,NTASKS=1,MPILIB=openmpi,RUN_TYPE=startup,CONTINUE_RUN=FALSE,CLM_FORCE_COLDSTART=on,GET_REFCASE=FALSE,RUN_STARTDATE=2018-01-01
+  ./xmlchange STOP_OPTION=ndays,STOP_N=363,RESUBMIT=0,DOUT_S=FALSE,NTASKS=1,MPILIB=openmpi,RUN_TYPE=startup,CONTINUE_RUN=FALSE,CLM_FORCE_COLDSTART=on,GET_REFCASE=FALSE,RUN_STARTDATE=2018-01-01
   # Remove any tower wrapper-supplied initial file, so the explicit cold-start
   # setting is not overridden by a user namelist entry.
   sed -i -E '/^[[:space:]]*finidat(_interp_source|_interp_dest)?[[:space:]]*=/Id' user_nl_clm
@@ -159,6 +159,9 @@ with netCDF4.Dataset(sys.argv[1]) as p:
     for name in ("eta0_vionnet", "ceta"):
         print(name, p[name][:])
 PY
+  # The prior baseline reached 2018-12-31 before DATM hit its limit.
+  # Stop on 2018-12-30 00:00; retain the original observed forcing and its limit.
+  ./xmlquery RUN_STARTDATE,STOP_OPTION,STOP_N,DATM_YR_START,DATM_YR_END,DATM_YR_ALIGN
   ./case.build
   run_dir="$(./xmlquery RUNDIR --value)"
   exe="$(./xmlquery EXEROOT --value)/cesm.exe"
