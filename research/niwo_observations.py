@@ -54,14 +54,15 @@ def saddle():
     ident="knb-lter-nwt/31/22"
     data=None
     try:
-        z=zipfile.ZipFile(io.BytesIO(get(f"{base}/archive/eml/{ident}")))
+        z=zipfile.ZipFile(io.BytesIO(get(f"{base}/download/eml/{ident}")))
         files=[k for k in z.namelist() if k.endswith("saddsnow.dw.data.csv")]
         if len(files)!=1: raise RuntimeError(f"Archive CSV matches: {files}")
         data=z.read(files[0])
     except Exception as exc:
         print("EDI archive fallback",str(exc))
         # EDI returns newline-separated entity IDs.
-        ids=get(f"{base}/data/eml/{ident}").decode().split()
+        names=get(f"{base}/name/eml/{ident}").decode().splitlines()
+        ids=[line.split(",",1)[0].strip() for line in names if "saddsnow.dw.data.csv" in line]
         for entity in ids:
             if not re.fullmatch(r"[0-9a-fA-F]{32}",entity): continue
             payload=get(f"{base}/data/eml/{ident}/{entity}")
@@ -111,6 +112,12 @@ try:
     scores(df,"obs_fsno","FSNO","Saddle coverage proxy")
     scores(df,"obs_local_depth","SNOW_DEPTH","Saddle conditional snow depth proxy")
     scores(df,"obs_area_depth","depth_area_approx","Saddle area depth approximate (product of daily means)")
+    # Primary subgroup based on observations, identical dates for both variants.
+    partial=df[(df.obs_fsno>0)&(df.obs_fsno<1)]
+    print("SADDLE_PARTIAL_OBS",len(partial))
+    scores(partial,"obs_fsno","FSNO","Saddle observed partial snow coverage")
+    scores(partial,"obs_local_depth","SNOW_DEPTH","Saddle observed partial local depth")
+    scores(partial,"obs_area_depth","depth_area_approx","Saddle observed partial area depth proxy")
 except Exception as e:
     print("SADDLE_UNAVAILABLE",repr(e))
     (out/"saddle_error.txt").write_text(repr(e))
@@ -131,6 +138,12 @@ try:
     df.to_csv(out/"snotel_663_matched.csv")
     print("SNOTEL_MATCHED",len(df))
     scores(df,"obs_local_depth","SNOW_DEPTH","SNOTEL 663 nearby forest-gap point depth (not co-located)")
+    # Baseline-defined strata are fixed across both model variants.
+    partial=df[(df.base_FSNO>0)&(df.base_FSNO<1)]
+    print("SNOTEL_BASELINE_PARTIAL",len(partial))
+    scores(partial,"obs_local_depth","SNOW_DEPTH","SNOTEL baseline partial cover days")
+    scores(partial[partial.obs_local_depth>0],"obs_local_depth","SNOW_DEPTH","SNOTEL baseline partial and observed snow")
+    scores(df[df.base_FSNO>=1],"obs_local_depth","SNOW_DEPTH","SNOTEL baseline full cover days")
 except Exception as e:
     print("SNOTEL_UNAVAILABLE",repr(e))
     (out/"snotel_error.txt").write_text(repr(e))
