@@ -10,7 +10,8 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 GFORTRAN_ERROR_BACKTRACE=1
 # A single-node, single-rank case needs no RDMA transport.
 export OMPI_MCA_pml=ob1 OMPI_MCA_btl=self,tcp
 export OMPI_MCA_btl_tcp_if_include=lo
-export OMPI_MCA_osc=pt2pt
+# Use installed OSC implementations; do not force a component absent from Open MPI 5.
+unset OMPI_MCA_osc
 
 command -v gdb
 export NETCDF_PATH="$CONDA_PREFIX" NETCDF_C_PATH="$CONDA_PREFIX" NETCDF_FORTRAN_PATH="$CONDA_PREFIX" MPI_PATH="$CONDA_PREFIX" PNETCDF_PATH="$CONDA_PREFIX" CMAKE_PREFIX_PATH="$CONDA_PREFIX"
@@ -23,6 +24,9 @@ git config --global user.email "ctsm-research@users.noreply.github.com"
 mpif90 --version
 mpif90 --showme
 ompi_info --version
+ompi_info --param osc all
+ompi_info --param pml all
+ompi_info --param btl all
 nf-config --all
 cat > "$RUNNER_TEMP/mpi_preflight.f90" <<'F90'
 program preflight
