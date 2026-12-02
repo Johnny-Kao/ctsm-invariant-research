@@ -1,0 +1,55 @@
+name: Upstream CTSM CIME smoke test
+on:
+  push:
+    branches: [research/upstream-cime-smoke]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: mamba-org/setup-micromamba@v2
+        with:
+          environment-name: native-ctsm
+          create-args: >-
+            python=3.12
+            gfortran_linux-64
+            gcc_linux-64
+            gxx_linux-64
+            cmake
+            make
+            openmpi
+            esmf=*=mpi_openmpi_*
+            libnetcdf
+            netcdf-fortran
+            libpnetcdf
+            liblapack
+            libblas
+            numpy
+            pandas
+            xarray
+            netcdf4
+            scipy
+            requests
+            pyyaml
+            lxml
+            jinja2
+            cftime
+            perl
+          cache-environment: true
+      - name: Install runtime debugger
+        run: sudo apt-get update -qq && sudo apt-get install -y gdb
+      - name: Official CIME HARV smoke test
+        shell: bash -el {0}
+        run: bash research/native_snow/upstream_smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: upstream-cime-smoke-evidence
+          path: results/
+          if-no-files-found: ignore
