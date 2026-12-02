@@ -1,0 +1,48 @@
+name: Native CTSM TOOL freeze-thaw sensitivity
+on:
+  push:
+    branches:
+      - research/ponded-infiltration-impedance
+    paths:
+      - research_native_pond_tool.sh
+      - .github/workflows/research-native-pond-tool.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-tool:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Get pinned model dependencies
+        run: |
+          git submodule update --init --recursive --depth 1 --jobs 4 ccs_config cime share libraries/mpi-serial libraries/parallelio components/cdeps components/cmeps src/fates
+          git submodule status
+      - name: Prepare upstream CIME container
+        run: |
+          docker pull ghcr.io/esmci/cime:latest
+          docker image inspect ghcr.io/esmci/cime:latest --format '{{index .RepoDigests 0}}'
+          mkdir -p "$RUNNER_TEMP/ctsm-storage"
+      - name: Native official TOOL case and sensitivity runs
+        run: |
+          docker run --rm --hostname docker --shm-size=1g \
+            -v "$GITHUB_WORKSPACE:/root/model" \
+            -v "$RUNNER_TEMP/ctsm-storage:/root/storage" \
+            -w /root/model -e CIME_MODEL=cesm -e CIME_DRIVER=nuopc \
+            -e CIME_TEST_PLATFORM=ubuntu-latest -e SKIP_ENTRYPOINT=true \
+            --entrypoint bash ghcr.io/esmci/cime:latest /root/model/research_native_pond_tool.sh
+      - name: Preserve native output and diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-tool-research
+          path: |
+            ${{ runner.temp }}/ctsm-storage/research_results/
+            ${{ runner.temp }}/ctsm-storage/cases/pond_tool/CaseStatus
+            ${{ runner.temp }}/ctsm-storage/cases/pond_tool/Buildconf/
+            ${{ runner.temp }}/ctsm-storage/cases/pond_tool/run/*.log*
+          retention-days: 7
+          if-no-files-found: warn
