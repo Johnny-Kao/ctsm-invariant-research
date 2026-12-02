@@ -1,0 +1,36 @@
+name: NIWO independent observation screen
+on:
+  push:
+    branches: [research/niwo-observation-check]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-snow-evidence
+          path: native-evidence
+          run-id: 46922728977
+          github-token: ${{ github.token }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compare independent observations without recompiling CTSM
+        run: |
+          set -euo pipefail
+          python -m pip install numpy pandas xarray netCDF4 cftime requests
+          mkdir -p results
+          python -u research/niwo_observations.py | tee results/comparison.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: niwo-observation-evidence
+          path: results/
